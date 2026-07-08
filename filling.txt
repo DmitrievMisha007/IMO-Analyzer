@@ -1,0 +1,135 @@
+-- Сначала я создаю таблицу для более удобного заполнения
+CREATE TABLE temp_import (
+    participant_id       VARCHAR(100),
+    participant_name     VARCHAR(200),
+    participant_country  VARCHAR(100),
+    teacher_name         VARCHAR(200),
+    deputy_teacher_name  VARCHAR(200),
+    olympiad_name        VARCHAR(200),
+    subject              VARCHAR(100),
+    stage                VARCHAR(100),
+    year                 INT,
+    date                 DATE,
+    venue_name           VARCHAR(200),
+    organizer_name       VARCHAR(200),
+    score                FLOAT,
+    max_score            INT,
+    place_rank           INT,
+    award                VARCHAR(100)
+);
+-- Затем с помощью средств pgAdmin импортирую в нее данные из файла olympiad_data_clean.csv, а уже после запускаю сам скрипт заполнения
+BEGIN;
+INSERT INTO awards (award_name)
+SELECT DISTINCT INITCAP(award) FROM temp_import WHERE award IS NOT NULL;
+
+INSERT INTO participants (participant_id, last_name, first_name, middle_name, participant_country)
+SELECT DISTINCT ON (participant_id)
+    participant_id,
+    COALESCE(split_part(participant_name, ' ', array_length(string_to_array(participant_name, ' '), 1)), ''),
+    split_part(participant_name, ' ', 1),
+    CASE 
+        WHEN array_length(string_to_array(participant_name, ' '), 1) >= 3 
+        THEN split_part(participant_name, ' ', 2)
+        ELSE NULL
+    END AS middle_name,
+    participant_country
+FROM temp_import
+WHERE participant_id IS NOT NULL;
+
+
+INSERT INTO teachers (last_name, first_name, middle_name)
+SELECT DISTINCT
+    COALESCE(split_part(teacher_name, ' ', array_length(string_to_array(teacher_name, ' '), 1)), 'Unknown'),
+    CASE WHEN teacher_name = 'Unknown' THEN 'Unknown'
+         ELSE split_part(teacher_name, ' ', 1)
+    END,
+    CASE 
+        WHEN teacher_name = 'Unknown' OR array_length(string_to_array(teacher_name, ' '), 1) < 2 
+        THEN NULL
+        WHEN array_length(string_to_array(teacher_name, ' '), 1) >= 3 
+        THEN split_part(teacher_name, ' ', 2)
+        ELSE NULL
+    END
+FROM temp_import
+WHERE teacher_name IS NOT NULL;
+
+
+INSERT INTO venues (venue_name)
+SELECT DISTINCT venue_name FROM temp_import WHERE venue_name IS NOT NULL;
+
+
+INSERT INTO organizers (organizer_name)
+SELECT DISTINCT organizer_name FROM temp_import WHERE organizer_name IS NOT NULL;
+
+
+INSERT INTO olympiads (olympiad_name, subject, stage, year, date, max_score, venue_id, organizer_id)
+SELECT 
+    t.olympiad_name, t.subject, t.stage, t.year, t.date, t.max_score,
+    v.venue_id, o.organizer_id
+FROM (
+    SELECT DISTINCT olympiad_name, subject, stage, year, date, max_score, venue_name, organizer_name
+    FROM temp_import
+) t
+JOIN venues v ON v.venue_name = t.venue_name
+JOIN organizers o ON o.organizer_name = t.organizer_name;
+
+
+INSERT INTO participations (participant_id, olympiad_id, teacher_id, score, place_rank, award_id)
+SELECT 
+    ti.participant_id,
+    ol.olympiad_id,
+    te.teacher_id,
+    ti.score,
+    ti.place_rank,
+    aw.award_id
+FROM temp_import ti
+JOIN olympiads ol ON ol.year = ti.year 
+    AND ol.olympiad_name = ti.olympiad_name 
+    AND ol.stage = ti.stage 
+    AND ol.subject = ti.subject 
+    AND ol.date = ti.date
+JOIN awards aw ON aw.award_name = ti.award
+LEFT JOIN teachers te ON te.first_name = 
+    CASE WHEN ti.teacher_name = 'Unknown' THEN 'Unknown'
+         ELSE split_part(ti.teacher_name, ' ', 1) 
+    END
+    AND te.last_name = COALESCE(
+        split_part(ti.teacher_name, ' ', array_length(string_to_array(ti.teacher_name, ' '), 1)),
+        'Unknown');
+
+COMMIT;
+
+
+CREATE OR REPLACE VIEW top10_students_medals AS
+SELECT 
+    p.participant_id,
+    p.last_name || ' ' || p.first_name AS full_name,
+    COUNT(*) AS total_medals,
+    MIN(o.year) AS first_year,
+    MAX(o.year) AS last_year
+FROM participations part
+JOIN participants p ON part.participant_id = p.participant_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+JOIN awards a ON part.award_id = a.award_id
+WHERE a.award_name IN ('Gold Medal', 'Silver Medal', 'Bronze Medal')
+  AND o.year BETWEEN 2020 AND 2024
+GROUP BY p.participant_id, p.last_name, p.first_name
+ORDER BY total_medals DESC
+LIMIT 10;
+
+CREATE OR REPLACE VIEW top10_teachers_medals AS
+SELECT 
+    t.teacher_id,
+    t.last_name || ' ' || t.first_name AS full_name,
+    COUNT(*) AS total_medals,
+    MIN(o.year) AS first_year,
+    MAX(o.year) AS last_year
+FROM participations part
+JOIN teachers t ON part.teacher_id = t.teacher_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+JOIN awards a ON part.award_id = a.award_id
+WHERE a.award_name IN ('Gold Medal', 'Silver Medal', 'Bronze Medal')
+  AND o.year BETWEEN 2020 AND 2024
+GROUP BY t.teacher_id, t.last_name, t.first_name
+ORDER BY total_medals DESC
+LIMIT 10;

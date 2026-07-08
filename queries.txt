@@ -1,0 +1,99 @@
+-- 1. Топ-10 учеников с наибольшим количеством призовых мест 
+--    (золото, серебро, бронза) за 2020–2024 гг.
+SELECT 
+    p.participant_id,
+    p.last_name || ' ' || p.first_name AS participant_name,
+    p.participant_country,
+    COUNT(*) AS total_medals
+FROM participations part
+JOIN participants p ON part.participant_id = p.participant_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+JOIN awards a ON part.award_id = a.award_id
+WHERE a.award_name IN ('Gold Medal', 'Silver Medal', 'Bronze Medal')
+  AND o.year BETWEEN 2020 AND 2024
+GROUP BY p.participant_id, p.last_name, p.first_name, p.participant_country
+ORDER BY total_medals DESC
+LIMIT 10;
+
+-- 2. Топ-10 преподавателей, чьи ученики заняли наибольшее количество 
+--    призовых мест за 2020–2024 гг.
+SELECT 
+    t.teacher_id,
+    t.last_name || ' ' || t.first_name AS teacher_name,
+    COUNT(*) AS total_medals
+FROM participations part
+JOIN teachers t ON part.teacher_id = t.teacher_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+JOIN awards a ON part.award_id = a.award_id
+WHERE a.award_name IN ('Gold Medal', 'Silver Medal', 'Bronze Medal')
+  AND o.year BETWEEN 2020 AND 2024
+GROUP BY t.teacher_id, t.last_name, t.first_name
+ORDER BY total_medals DESC
+LIMIT 10;
+
+-- 3. Распределение всех наград по типам за весь период
+SELECT 
+    a.award_name,
+    COUNT(*) AS count
+FROM participations part
+JOIN awards a ON part.award_id = a.award_id
+GROUP BY a.award_name
+ORDER BY count DESC;
+
+-- 4. Топ-5 стран по общему количеству золотых медалей (2020–2024)
+SELECT 
+    p.participant_country,
+    COUNT(*) AS gold_medals
+FROM participations part
+JOIN participants p ON part.participant_id = p.participant_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+JOIN awards a ON part.award_id = a.award_id
+WHERE a.award_name = 'Gold Medal'
+  AND o.year BETWEEN 2020 AND 2024
+GROUP BY p.participant_country
+ORDER BY gold_medals DESC
+LIMIT 5;
+
+-- 5. Средний балл участников по годам (2020–2024)
+SELECT 
+    o.year,
+    ROUND(AVG(part.score)::numeric, 2) AS avg_score,
+    COUNT(*) AS participants_count
+FROM participations part
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+WHERE o.year BETWEEN 2020 AND 2024
+GROUP BY o.year
+ORDER BY o.year;
+
+-- 6. Количество участников от каждой страны за весь период
+SELECT 
+    p.participant_country,
+    COUNT(*) AS total_participations
+FROM participations part
+JOIN participants p ON part.participant_id = p.participant_id
+GROUP BY p.participant_country
+ORDER BY total_participations DESC;
+
+-- 7. Лучшие 3 организатора по количеству проведённых олимпиад
+SELECT 
+    org.organizer_name,
+    COUNT(DISTINCT o.olympiad_id) AS olympiads_count
+FROM olympiads o
+JOIN organizers org ON o.organizer_id = org.organizer_id
+GROUP BY org.organizer_name
+ORDER BY olympiads_count DESC
+LIMIT 3;
+
+-- 8. Участники, получившие максимальный балл (42) за весь период,
+--    с указанием года и страны
+SELECT 
+    p.participant_id,
+    p.last_name || ' ' || p.first_name AS participant_name,
+    p.participant_country,
+    o.year,
+    part.score
+FROM participations part
+JOIN participants p ON part.participant_id = p.participant_id
+JOIN olympiads o ON part.olympiad_id = o.olympiad_id
+WHERE part.score = (SELECT MAX(max_score) FROM olympiads WHERE year = o.year)
+ORDER BY o.year, p.participant_country;
